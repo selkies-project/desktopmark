@@ -66,6 +66,13 @@ Every score is against the X server's own pixels.
 
 Every cell is the median over reps.
 
+The measurement runs in an isolated world of the viewer page, which shares the page's DOM but none of its
+script's state, so a client's code can neither read nor replace what is counted, decoded or returned. A
+canvas is watched by a hook in the page's own world on that canvas's 2D context, which only signals that a
+frame was drawn. The stream element is bound once it shows the mode's size, and every later reading is of
+that element: a canvas added later is never taken for it, and one that replaces it is taken only at the same
+size.
+
 ## Fairness rules
 
 - **Its own X server.** voxl runs its patched Xvfb with `-shmem`, selkies XLibre Xvfb, KasmVNC

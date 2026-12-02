@@ -15,7 +15,8 @@ its own X server, against the X server's own pixels.
 | `harness/stacks/` | one adapter per stack: how it is started, where its stream element is, the log line that proves its fast path |
 | `harness/settings/` | every flag, variable and URL parameter each stack is given, with its shipped value and the reason for it |
 | `harness/lib/` | shared mechanics: metrics, link shaping, processes and CPU, the desktop, settings resolution, PNG |
-| `harness/page/measure.js` | the instrumentation injected into every viewer page |
+| `harness/page/measure.js` | the instrumentation run in every viewer page, in an isolated world of its own (`harness/lib/measure.mjs` makes it over CDP) |
+| `harness/page/paint-hook.js` | the one part in the page's own world: it tells the measurement when the stream canvas was drawn |
 | `harness/fidelity.py` | SSIM and PSNR against the X server's pixels |
 | `harness/report.mjs`, `harness/report.html` | `report.md` and the HTML report, rendered from a results directory |
 | `docs/` | the documentation, rendered by the Fumadocs site in `website/` |

@@ -7,6 +7,7 @@ import * as net from './lib/net.mjs';
 import { baseDesktop, app, windowGeometry, xgrab, desktopChromium } from './lib/scene.mjs';
 import { bandwidth, round } from './lib/metrics.mjs';
 import { encodePNG } from './lib/png.mjs';
+import { hookPaints, instrument, measure } from './lib/measure.mjs';
 import { setOverrides, resolve as resolveSettings, notes as stackNotes } from './lib/settings.mjs';
 import { SCENARIOS, WALK, MODE, BENCH_LINKS, walkthrough } from './scenarios.mjs';
 import { report } from './report.mjs';
@@ -20,6 +21,7 @@ const { chromium } = require('playwright-core');
 
 export const STACKS = [selkiesWs, selkiesRtc, kasmWs, nekoRtc, voxl, kasmWsHybrid, kasmRtcHybrid];
 const MEASURE_JS = '/dm/harness/page/measure.js';
+const PAINT_HOOK_JS = '/dm/harness/page/paint-hook.js';
 
 const [cmd = 'run', ...rest] = process.argv.slice(2);
 const kv = Object.fromEntries(rest.filter((a) => a.includes('=')).map((a) => a.split(/=(.*)/s).slice(0, 2)));
@@ -85,15 +87,14 @@ async function startSession(stack, config, mode, link, logDir) {
       '--use-fake-ui-for-media-stream', '--disable-features=WebRtcHideLocalIpsWithMdns'];
     browser = await chromium.launch({ executablePath: process.env.CHROMIUM, headless: true, args });
     const context = await browser.newContext({ viewport: { width: mode.w, height: mode.h }, deviceScaleFactor: 1 });
-    await context.addInitScript({ path: MEASURE_JS });
+    await hookPaints(context, PAINT_HOOK_JS);
     const page = await context.newPage();
+    await instrument(context, page, MEASURE_JS);
     page.on('console', (m) => appendFileSync(join(logDir, 'page-console.log'), `[${m.type()}] ${m.text()}\n`));
     page.on('pageerror', (e) => appendFileSync(join(logDir, 'page-console.log'), `[pageerror] ${e.message}\n`));
     await page.goto(srv.url, { waitUntil: 'domcontentloaded' });
-    const info = await waitFor(`stream element at ${mode.w}x${mode.h}`, async () => {
-      const i = await page.evaluate((s) => window.__dm && window.__dm.info(s), stack.selector).catch(() => null);
-      return i && i.w === mode.w && i.h === mode.h ? i : null;
-    }, 45000);
+    const info = await waitFor(`stream element at ${mode.w}x${mode.h}`, () =>
+      measure(page, ([s, w, h]) => window.__dm && window.__dm.bind(s, w, h), [stack.selector, mode.w, mode.h]).catch(() => null), 45000);
     const launch = { procs: own.map((p) => ({ name: p.name, ...p.launch })), url: srv.url };
     return { stack, ctx, procs, srv, browser, context, page, info, launch, appProcs: [] };
   } catch (err) {
@@ -154,7 +155,7 @@ function scenarioEnv(s) {
       } catch (err) {
         try {
           const full = { x: 0, y: 0, w: W, h: H };
-          writeFileSync(join(ctx.logDir, 'not-shown.png'), encodePNG(Buffer.from(await page.evaluate(([sel, r]) => window.__dm.crop(sel, r.x, r.y, r.w, r.h), [stack.selector, full]), 'base64'), W, H));
+          writeFileSync(join(ctx.logDir, 'not-shown.png'), encodePNG(Buffer.from(await measure(page, ([sel, r]) => window.__dm.crop(sel, r.x, r.y, r.w, r.h), [stack.selector, full]), 'base64'), W, H));
           writeFileSync(join(ctx.logDir, 'not-shown-x.png'), encodePNG(xgrab(display, 0, 0, W, H), W, H));
           writeFileSync(join(ctx.logDir, 'not-shown.json'), JSON.stringify(regions.map((r, i) => ({ r, last: last[i] })), null, 1));
         } catch {}
@@ -164,14 +165,14 @@ function scenarioEnv(s) {
     async waitMarker(x, y) {
       let last = null;
       await waitFor('marker on the stream', async () => {
-        const r = await page.evaluate(([sel, x, y]) => window.__dm.markerNow(sel, x, y), [stack.selector, x, y]);
+        const r = await measure(page, ([sel, x, y]) => window.__dm.markerNow(sel, x, y), [stack.selector, x, y]);
         const ok = r && last && r.n !== last.n && Math.abs(((r.now & 0xffffff) - r.ms + 0x1000000) % 0x1000000) < 10000;
         last = r || last;
         return ok;
       }, 20000).catch(() => {});
     },
     async waitTracker(tracker, x) {
-      await waitFor('tracker on the stream', () => page.evaluate(([sel, t, x]) => {
+      await waitFor('tracker on the stream', () => measure(page, ([sel, t, x]) => {
         const st = window.__dm.start({ sel, tracker: t }); return new Promise((r) => setTimeout(() => {
           const res = window.__dm.stop(); r(res.track.some(([p]) => Math.abs(p - x) <= 2));
         }, 300));
@@ -190,13 +191,13 @@ function scenarioEnv(s) {
       sample();
       const timer = setInterval(sample, 100);
       const c0 = ticks(), t0 = Date.now();
-      const started = await page.evaluate((c) => window.__dm.start(c), { ...cfg, sel: stack.selector });
+      const started = await measure(page, (c) => window.__dm.start(c), { ...cfg, sel: stack.selector });
       const label = e.phase;
       if (started.lost) throw new StreamLost();
       const deadline = t0 + secs * 1000;
       if (during) await during(deadline);
       if (!endWithDuring) await sleep(Math.max(0, deadline - Date.now()));
-      const res = await page.evaluate(() => window.__dm.stop());
+      const res = await measure(page, () => window.__dm.stop());
       const t1 = Date.now(), c1 = ticks();
       clearInterval(timer);
       if (s.timeline && label) s.timeline.phases.push([label, t0, t1]);
@@ -209,13 +210,13 @@ function scenarioEnv(s) {
     },
     async fidelity(r) {
       r = e.onScreen(r);
-      const page64 = await page.evaluate(([sel, r]) => window.__dm.crop(sel, r.x, r.y, r.w, r.h), [stack.selector, r]);
+      const page64 = await measure(page, ([sel, r]) => window.__dm.crop(sel, r.x, r.y, r.w, r.h), [stack.selector, r]);
       return compare(Buffer.from(page64, 'base64'), xgrab(display, r.x, r.y, r.w, r.h), r);
     },
     async cleanCurve(r, since = Date.now()) {
       const t0 = since, crops = [];
       while (Date.now() - t0 < 3000) {
-        crops.push([Date.now() - t0, await page.evaluate(([sel, r]) => window.__dm.crop(sel, r.x, r.y, r.w, r.h), [stack.selector, r])]);
+        crops.push([Date.now() - t0, await measure(page, ([sel, r]) => window.__dm.crop(sel, r.x, r.y, r.w, r.h), [stack.selector, r])]);
         await sleep(100);
       }
       const ref = xgrab(display, r.x, r.y, r.w, r.h);
@@ -225,7 +226,7 @@ function scenarioEnv(s) {
     },
     async shot(name, r, rgb = null) {
       if (!s.shotDir) return null;
-      rgb ??= Buffer.from(await page.evaluate(([sel, r]) => window.__dm.crop(sel, r.x, r.y, r.w, r.h), [stack.selector, r]), 'base64');
+      rgb ??= Buffer.from(await measure(page, ([sel, r]) => window.__dm.crop(sel, r.x, r.y, r.w, r.h), [stack.selector, r]), 'base64');
       const f = `${s.tag}-${name}.png`, xf = `${s.tag}-${name}-x.png`;
       writeFileSync(join(s.shotDir, f), encodePNG(rgb, r.w, r.h));
       writeFileSync(join(s.shotDir, xf), encodePNG(xgrab(display, r.x, r.y, r.w, r.h), r.w, r.h));
@@ -238,7 +239,7 @@ function scenarioEnv(s) {
     },
     async look(name, r) {
       r = e.onScreen(r);
-      const rgb = Buffer.from(await page.evaluate(([sel, r]) => window.__dm.crop(sel, r.x, r.y, r.w, r.h), [stack.selector, r]), 'base64');
+      const rgb = Buffer.from(await measure(page, ([sel, r]) => window.__dm.crop(sel, r.x, r.y, r.w, r.h), [stack.selector, r]), 'base64');
       const fid = compare(rgb, xgrab(display, r.x, r.y, r.w, r.h), r);
       return { ssim: fid.ssim, psnr: fid.psnr, psnrY: fid.psnrY, chromaErr: fid.chromaErr, shot: await e.shot(name, r, rgb) };
     },
@@ -249,13 +250,13 @@ function scenarioEnv(s) {
       const crops = [], t0 = Date.now();
       while (Date.now() - since < e.settleMs) {
         const at = Date.now();
-        crops.push([at - since, await page.evaluate(([sel, r]) => window.__dm.crop(sel, r.x, r.y, r.w, r.h), [stack.selector, c])]);
+        crops.push([at - since, await measure(page, ([sel, r]) => window.__dm.crop(sel, r.x, r.y, r.w, r.h), [stack.selector, c])]);
         await sleep(Math.max(0, (at - since < 500 ? 30 : 100) - (Date.now() - at)));
       }
       if (s.timeline) s.timeline.phases.push([`${name} settle`, t0, Date.now()]);
       const curve = ssimCurve(crops, xgrab(display, c.x, c.y, c.w, c.h), c);
       const clean = curve.find(([, v], i) => curve.slice(i).every(([, w]) => w >= 0.98));
-      const rgb = Buffer.from(await page.evaluate(([sel, r]) => window.__dm.crop(sel, r.x, r.y, r.w, r.h), [stack.selector, r]), 'base64');
+      const rgb = Buffer.from(await measure(page, ([sel, r]) => window.__dm.crop(sel, r.x, r.y, r.w, r.h), [stack.selector, r]), 'base64');
       const fid = compare(rgb, xgrab(display, r.x, r.y, r.w, r.h), r);
       return { msToSsim98: clean ? clean[0] : null, finalSsim: curve.at(-1)?.[1] ?? null, settleMs: e.settleMs, curve,
         ssim: fid.ssim, psnr: fid.psnr, psnrY: fid.psnrY, chromaErr: fid.chromaErr, shot: await e.shot(name, r, rgb) };
@@ -279,7 +280,7 @@ function scenarioEnv(s) {
         g.busy = true;
         try {
           const t = Date.now() - s.timeline.t0;
-          const b = await page.evaluate(([sel, rs]) => rs.map((q) => window.__dm.crop(sel, q.x, q.y, q.w, q.h)), [stack.selector, regions]);
+          const b = await measure(page, ([sel, rs]) => rs.map((q) => window.__dm.crop(sel, q.x, q.y, q.w, q.h)), [stack.selector, regions]);
           const f = `${dir}/${g.files.length}.rgb`;
           writeFileSync(f, Buffer.concat(b.map((x) => Buffer.from(x, 'base64'))));
           g.files.push([t, f]);
@@ -304,10 +305,8 @@ function scenarioEnv(s) {
     async reconnect(x, y) {
       const t0 = Date.now();
       await page.goto(s.srv.url, { waitUntil: 'domcontentloaded' });
-      await waitFor('stream after reconnect', async () => {
-        const i = await page.evaluate((sel) => window.__dm && window.__dm.info(sel), stack.selector).catch(() => null);
-        return i && i.w === W && i.h === H;
-      }, 45000);
+      await waitFor('stream after reconnect', () =>
+        measure(page, ([sel, w, h]) => window.__dm && window.__dm.bind(sel, w, h), [stack.selector, W, H]).catch(() => null), 45000);
       await e.waitMarker(x, y);
       return Date.now() - t0;
     },
@@ -612,8 +611,8 @@ async function doctor() {
       try {
         s = await startSession(stack, 'matched', mode, 'lan', logDir);
         row.element = `${s.info.tag}${s.info.id ? '#' + s.info.id : ''} ${s.info.w}x${s.info.h}`;
-        row.codecs = await s.page.evaluate(() => window.__dm.codecs());
-        row.pageRaf = round(await s.page.evaluate(() => window.__dm.rafRate(2000)));
+        row.codecs = await measure(s.page, () => window.__dm.codecs());
+        row.pageRaf = round(await measure(s.page, () => window.__dm.rafRate(2000)));
         const e = scenarioEnv(s);
         const r = await SCENARIOS['region-256'].run(e);
         row.region256 = { fps: r.fps, latencyMs: r.latencyMs, serverCores: r.serverCores, bandwidth: r.bandwidth };

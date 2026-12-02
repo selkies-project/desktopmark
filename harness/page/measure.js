@@ -1,10 +1,18 @@
+// The measurement, run in a world of its own (an isolated world the harness creates over CDP, see run.mjs): the page
+// shares the DOM with it but none of its state, so what it counts, decodes and returns cannot be changed by the
+// page's script. A canvas is watched through harness/page/paint-hook.js, in the page's world.
 (() => {
   if (window.__dm) return;
   const C = 16, COLS = 10, MW = 160, MH = 64;
   const dm = (window.__dm = {});
   let cv, ctx;
+  // The stream element the harness bound once it showed the mode's size (`bind`), and that size: every later
+  // operation measures that element, not whichever is largest then, so a canvas a page adds later is never taken for
+  // it. One that leaves the page is replaced only by one of the same size, and the replacements are counted.
+  let bound = null, boundSize = null, rebinds = 0;
+  const size = (el) => [el.videoWidth || el.width, el.videoHeight || el.height];
 
-  function findEl(sel) {
+  function select(sel) {
     if (sel) for (const e of document.querySelectorAll(sel)) if (e.getBoundingClientRect().width > 0) return e;
     let best = null, area = 0;
     for (const el of document.querySelectorAll('canvas,video')) {
@@ -13,6 +21,17 @@
       if (el.getBoundingClientRect().width > 0 && w * h > area) { area = w * h; best = el; }
     }
     return best;
+  }
+  function findEl(sel) {
+    if (!bound) return select(sel);
+    if (bound.isConnected && bound.getBoundingClientRect().width > 0) return bound;
+    const next = select(sel);
+    if (!next) return null;
+    const [w, h] = size(next);
+    if (w !== boundSize[0] || h !== boundSize[1]) return null;
+    bound = next;
+    rebinds++;
+    return bound;
   }
   function grab(el, x, y, w, h) {
     if (!cv) { cv = document.createElement('canvas'); ctx = cv.getContext('2d', { willReadFrequently: true }); }
@@ -32,20 +51,15 @@
 
   const hooked = new WeakMap();
   function hookCanvas(el, onPaint) {
+    // A canvas with no 2D context (WebGL) cannot be watched this way: it is sampled every frame instead.
     let c;
     try { c = el.getContext('2d'); } catch { return false; }
     if (!c) return false;
     let h = hooked.get(el);
     if (!h) {
-      h = { cb: null, pending: false };
-      for (const m of ['drawImage', 'putImageData', 'fillRect', 'clearRect', 'fill']) {
-        const orig = c[m].bind(c);
-        c[m] = (...a) => {
-          const r = orig(...a);
-          if (h.cb && !h.pending) { h.pending = true; requestAnimationFrame(() => { h.pending = false; h.cb && h.cb(); }); }
-          return r;
-        };
-      }
+      h = { cb: null };
+      el.addEventListener('desktopmark-paint', () => { h.cb && h.cb(); });
+      el.dispatchEvent(new Event('desktopmark-hook'));
       hooked.set(el, h);
     }
     h.cb = onPaint;
@@ -56,7 +70,18 @@
     const el = findEl(sel);
     if (!el) return null;
     return { tag: el.tagName, id: el.id, cls: String(el.className), w: el.videoWidth || el.width,
-      h: el.videoHeight || el.height, rect: el.getBoundingClientRect().toJSON() };
+      h: el.videoHeight || el.height, rect: el.getBoundingClientRect().toJSON(), rebinds };
+  };
+
+  // Binds the stream element where it shows `w`x`h`, and returns its `info`; `null` until it does.
+  dm.bind = (sel, w, h) => {
+    const el = bound && bound.isConnected ? bound : select(sel);
+    if (!el) return null;
+    const [ew, eh] = size(el);
+    if (ew !== w || eh !== h) return null;
+    bound = el;
+    boundSize = [w, h];
+    return dm.info(sel);
   };
 
   dm.codecs = async () => {
