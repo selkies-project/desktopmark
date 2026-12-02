@@ -4,11 +4,15 @@ import { join } from 'node:path';
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+// Every process started here leads a process group of its own, and the group is what is stopped: a member the leader
+// left behind keeps the group, and its number, after the leader exits, so a Proc stays in LIVE until the group is
+// empty, and its group is signalled only while it still has a member (an empty group's number may be reused).
 export const LIVE = new Set();
 export async function killAll() {
-  const left = [...LIVE];
+  const left = [...LIVE].filter((p) => p.alive || p.groupAlive());
   for (const p of left) try { process.kill(-p.pid, 'SIGKILL'); } catch {}
-  await Promise.race([Promise.all(left.map((p) => p.exited)), sleep(3000)]);
+  await Promise.race([Promise.all(left.map((p) => p.gone())), sleep(3000)]);
+  for (const p of left) if (!p.groupAlive()) LIVE.delete(p);
   return left.map((p) => p.name);
 }
 
@@ -33,17 +37,29 @@ export class Proc {
     this.exited = new Promise((r) => this.child.on('exit', (code, sig) => r({ code, sig })));
     this.alive = true;
     LIVE.add(this);
-    this.exited.then(() => { this.alive = false; LIVE.delete(this); });
+    this.exited.then(() => {
+      this.alive = false;
+      if (!this.groupAlive()) LIVE.delete(this);
+    });
+  }
+  groupAlive() {
+    return allPids().some((p) => p !== this.pid && stat(p)?.pgrp === this.pid);
+  }
+  // The leader and every member of its group gone.
+  async gone() {
+    await this.exited;
+    while (this.groupAlive()) await sleep(50);
   }
   log() {
     try { return readFileSync(this.logPath, 'utf8'); } catch { return ''; }
   }
   async stop(graceMs = 3000) {
-    if (!this.alive) return;
+    if (!this.alive && !this.groupAlive()) { LIVE.delete(this); return; }
     try { process.kill(-this.pid, 'SIGTERM'); } catch {}
-    const t = await Promise.race([this.exited, sleep(graceMs).then(() => null)]);
-    if (!t) try { process.kill(-this.pid, 'SIGKILL'); } catch {}
-    await Promise.race([this.exited, sleep(1000)]);
+    const t = await Promise.race([this.gone().then(() => true), sleep(graceMs).then(() => null)]);
+    if (!t && (this.alive || this.groupAlive())) try { process.kill(-this.pid, 'SIGKILL'); } catch {}
+    await Promise.race([this.gone(), sleep(1000)]);
+    if (!this.groupAlive()) LIVE.delete(this);
   }
 }
 
