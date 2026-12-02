@@ -5,6 +5,7 @@
 #include <X11/extensions/XTest.h>
 #include <math.h>
 #include <stdint.h>
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -122,6 +123,7 @@ static int run_wallpaper(void) {
   XImage *img = XCreateImage(dpy, DefaultVisual(dpy, scr), 24, ZPixmap, 0, malloc((size_t)W * H * 4), W, H, 32, 0);
   uint32_t *px = (uint32_t *)img->data;
   int *kind = malloc(sizeof(int) * tx * ty), (*col)[6] = malloc(sizeof(int[6]) * tx * ty);
+  if (!kind || !col || !img->data) { fprintf(stderr, "dmapp: out of memory\n"); return 1; }
   wseed = 20261107u;
   for (int i = 0; i < tx * ty; i++) {
     kind[i] = wrand() % 7;
@@ -182,6 +184,8 @@ static int run_wallpaper(void) {
       XftDrawStringUtf8(d, &ink, f, x0 + 4, y, (const FcChar8 *)line, (int)strlen(line));
     }
   }
+  free(kind);
+  free(col);
   XSetWindowBackgroundPixmap(dpy, root, pm);
   XClearWindow(dpy, root);
   XSetCloseDownMode(dpy, RetainPermanent);
@@ -528,6 +532,19 @@ static int wm_message(const char *type, long l0, long l1, long l2, long l3) {
   return 0;
 }
 
+/* A number in [lo, hi] for option `k`, or exit 2: X11 coordinates and sizes are 16-bit.
+ * Callers that want a whole number truncate it, as atoi did with a layout's fractions. */
+static double num(const char *k, const char *v, double lo, double hi) {
+  char *end;
+  errno = 0;
+  double n = strtod(v, &end);
+  if (errno || end == v || *end || !(n >= lo && n <= hi)) {
+    fprintf(stderr, "dmapp: %s takes a number from %g to %g, not '%s'\n", k, lo, hi, v);
+    exit(2);
+  }
+  return n;
+}
+
 int main(int argc, char **argv) {
   if (argc < 2) {
     fprintf(stderr, "usage: dmapp wallpaper|panel|marker|anim|noise|doc|edit|chart|activate|maximize|minimize|input [--x --y --w --h --fps --secs --title --edge]\n");
@@ -535,12 +552,12 @@ int main(int argc, char **argv) {
   }
   for (int i = 2; i + 1 < argc; i += 2) {
     const char *k = argv[i], *v = argv[i + 1];
-    if (!strcmp(k, "--x")) opt.x = atoi(v);
-    else if (!strcmp(k, "--y")) opt.y = atoi(v);
-    else if (!strcmp(k, "--w")) opt.w = atoi(v);
-    else if (!strcmp(k, "--h")) opt.h = atoi(v);
-    else if (!strcmp(k, "--fps")) opt.fps = atof(v);
-    else if (!strcmp(k, "--secs")) opt.secs = atoi(v);
+    if (!strcmp(k, "--x")) opt.x = (int)num(k, v, -32768, 32767);
+    else if (!strcmp(k, "--y")) opt.y = (int)num(k, v, -32768, 32767);
+    else if (!strcmp(k, "--w")) opt.w = (int)num(k, v, 0, 32767);
+    else if (!strcmp(k, "--h")) opt.h = (int)num(k, v, 0, 32767);
+    else if (!strcmp(k, "--fps")) opt.fps = num(k, v, 0.01, 1000);
+    else if (!strcmp(k, "--secs")) opt.secs = (int)num(k, v, 0, 86400);
     else if (!strcmp(k, "--title")) opt.title = v;
     else if (!strcmp(k, "--edge")) opt.edge = v;
     else { fprintf(stderr, "unknown option %s\n", k); return 2; }
