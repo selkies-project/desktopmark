@@ -387,7 +387,8 @@ static int run_edit(void) {
   uint32_t presses = 0;
   XGlyphInfo gi;
   XftTextExtentsUtf8(dpy, f, (const FcChar8 *)"M", 1, &gi);
-  int cw = gi.xOff, lh = f->ascent + f->descent + 4, cols = (opt.w - 16) / cw;
+  int cw = gi.xOff > 0 ? gi.xOff : 1, lh = f->ascent + f->descent + 4, cols = (opt.w - 16) / cw;
+  if (cols < 1) cols = 1; /* a window narrower than one character still takes the text, a column of it */
   marker_into((uint32_t *)mk->data, MW, 0, 0, 0);
   XPutImage(dpy, w, gc, mk, 0, 0, 0, 0, MW, MH);
   XSync(dpy, False);
