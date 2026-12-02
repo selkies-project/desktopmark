@@ -157,6 +157,13 @@ const SHOTS = [
   ['Colour chart, after idling', 'Colour bars, a grey ramp, 1 px lines and coloured text at the end of the idle period.', 'fidelity', 'chart'],
 ];
 
+// A screenshot the report shows is a PNG the run wrote into the results' own shots/ directory, named as run.mjs
+// names it. Anything else in a results file, an address or a path out of the directory, is left out rather than
+// handed to the page as an image to load.
+function localShot(file) {
+  return typeof file === 'string' && /^shots\/[A-Za-z0-9][A-Za-z0-9._+=,-]*\.png$/.test(file) && !file.includes('..');
+}
+
 function load(dir) {
   const path = join(dir, 'results.jsonl');
   if (!existsSync(path)) return null;
@@ -230,7 +237,7 @@ function model({ recs, meta }) {
         const r = first(c, (r) => r.scenario === sc && r.metrics && get(r.metrics, p));
         if (!r) continue;
         const o = get(r.metrics, p), shot = o.shot || (o.file ? o : null);
-        if (shot) (shots[`${sc}.${p}`] ??= {})[c] = { ...shot, ssim: o.ssim, psnr: o.psnr, ms: o.msToSsim98 };
+        if (shot && localShot(shot.file) && localShot(shot.xfile)) (shots[`${sc}.${p}`] ??= {})[c] = { ...shot, ssim: o.ssim, psnr: o.psnr, ms: o.msToSsim98 };
         if (o.curve) (curves[sc] ??= {})[c] = o.curve;
       }
     }
