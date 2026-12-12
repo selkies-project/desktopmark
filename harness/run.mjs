@@ -1,6 +1,7 @@
 import { mkdirSync, mkdtempSync, writeFileSync, appendFileSync, readFileSync, existsSync, rmSync, readdirSync } from 'node:fs';
 import { execFile, execFileSync, spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { Proc, sleep, waitFor, cpuTicks, cores, hostInfo, xSocket, LIVE, killAll } from './lib/proc.mjs';
 import * as net from './lib/net.mjs';
@@ -31,6 +32,9 @@ const opt = (k, d) => kv[k] ?? process.env[`DM_${k.toUpperCase()}`] ?? d;
 const list = (k, d) => String(opt(k, d)).split(',').map((s) => s.trim()).filter(Boolean);
 
 const OUT = opt('out', '/out');
+// The sessions' homes and the measurements' scratch files, in the user's own cache directory
+const SCRATCH = join(homedir(), '.cache', 'desktopmark');
+mkdirSync(SCRATCH, { recursive: true, mode: 0o700 });
 const STAMP = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
 const MERGE_DIR = (() => {
   const m = opt('merge', '');
@@ -72,7 +76,7 @@ function pinning() {
 
 async function startSession(stack, config, mode, link, logDir) {
   const pin = HOST.pin;
-  const home = mkdtempSync('/tmp/dm-home-'), runtimeDir = mkdtempSync('/tmp/dm-run-');
+  const home = mkdtempSync(join(SCRATCH, 'home-')), runtimeDir = mkdtempSync(join(SCRATCH, 'run-'));
   const ctx = { mode, config, link, ceilingKbps: ceilingKbps(mode), home, runtimeDir, logDir,
     stackCpus: pin.pinned ? pin.stack : null, appCpus: pin.pinned ? pin.stack : null };
   const procs = [], own = [];
@@ -271,7 +275,7 @@ function scenarioEnv(s) {
     gaugeStart(regions) {
       if (opt('gauge', '1') === '0' || s.gaugeOff || !s.timeline) return;
       regions = [].concat(regions);
-      const dir = mkdtempSync('/tmp/dm-gauge-');
+      const dir = mkdtempSync(join(SCRATCH, 'gauge-'));
       const r = { w: regions[0].w, h: regions.reduce((a, q) => a + q.h, 0), regions };
       const ref = Buffer.concat(regions.map((q) => xgrab(display, q.x, q.y, q.w, q.h)));
       const g = (s.gauge = { r, dir, ref, files: [], paused: false, busy: false });
@@ -326,7 +330,7 @@ function selfTicks() {
 }
 
 function compare(pageRgb, xRgb, r) {
-  const dir = mkdtempSync('/tmp/dm-fid-');
+  const dir = mkdtempSync(join(SCRATCH, 'fid-'));
   writeFileSync(`${dir}/p.rgb`, pageRgb);
   writeFileSync(`${dir}/x.rgb`, xRgb);
   const out = spawnSync('/env/bin/python3', ['/dm/harness/fidelity.py', `${dir}/p.rgb`, `${dir}/x.rgb`, String(r.w), String(r.h)], { encoding: 'utf8' });
@@ -335,7 +339,7 @@ function compare(pageRgb, xRgb, r) {
 }
 
 function ssimCurve(crops, ref, r) {
-  const dir = mkdtempSync('/tmp/dm-curve-');
+  const dir = mkdtempSync(join(SCRATCH, 'curve-'));
   writeFileSync(`${dir}/x.rgb`, ref);
   const files = crops.map(([, b], i) => { const f = `${dir}/${i}.rgb`; writeFileSync(f, Buffer.from(b, 'base64')); return f; });
   const out = spawnSync('/env/bin/python3', ['/dm/harness/fidelity.py', '--curve', `${dir}/x.rgb`, String(r.w), String(r.h), ...files], { encoding: 'utf8' });
@@ -382,7 +386,7 @@ function previewEnv(ctx, display, mode, appProcs, send) {
 async function preview(dir, mode) {
   const logDir = join(dir, 'logs', 'preview');
   mkdirSync(logDir, { recursive: true });
-  const home = mkdtempSync('/tmp/dm-home-'), runtimeDir = mkdtempSync('/tmp/dm-run-');
+  const home = mkdtempSync(join(SCRATCH, 'home-')), runtimeDir = mkdtempSync(join(SCRATCH, 'run-'));
   const ctx = { mode, config: 'preview', home, runtimeDir, logDir, stackCpus: null, appCpus: null };
   const display = ':20', procs = [], appProcs = [], out = join(dir, 'walkthrough.mp4');
   try {
@@ -393,7 +397,7 @@ async function preview(dir, mode) {
     const input = new Proc('input', '/env/bin/dmapp', ['input'], { env: { DISPLAY: display }, logDir, stdin: true });
     procs.push(input);
     const send = (l) => new Promise((r) => input.child.stdin.write(`${l}\n`, r));
-    const rec = new Proc('ffmpeg', 'ffmpeg', ['-hide_banner', '-loglevel', 'error', '-f', 'x11grab', '-framerate', '30',
+    const rec = new Proc('ffmpeg', '/usr/bin/ffmpeg', ['-hide_banner', '-loglevel', 'error', '-f', 'x11grab', '-framerate', '30',
       '-video_size', `${mode.w}x${mode.h}`, '-draw_mouse', '1', '-i', display,
       ...(mode.w > 1920 ? ['-vf', 'scale=1920:-2:flags=lanczos'] : []),
       '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '28', '-profile:v', 'main', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', '-y', out],
@@ -422,7 +426,7 @@ const sh = (argv) => {
 function x264Of(files) {
   if (!files) return null;
   for (const f of files) {
-    const m = sh(['ldd', f]).match(/libx264\S* => (\S+)/);
+    const m = sh(['/usr/bin/ldd', f]).match(/libx264\S* => (\S+)/);
     if (!m) continue;
     const real = sh(['readlink', '-f', m[1]]);
     const nix = real.match(/\/nix\/store\/[a-z0-9]+-([^/]+)/);
@@ -657,7 +661,7 @@ async function calibrate() {
 }
 
 if (HOST.pin.pinned && !process.env.DM_PINNED && cmd !== 'report') {
-  const r = spawnSync('taskset', ['-c', HOST.pin.harness, process.execPath, ...process.argv.slice(1)],
+  const r = spawnSync('/usr/bin/taskset', ['-c', HOST.pin.harness, process.execPath, ...process.argv.slice(1)],
     { stdio: 'inherit', env: { ...process.env, DM_PINNED: '1' } });
   process.exit(r.status ?? 1);
 }

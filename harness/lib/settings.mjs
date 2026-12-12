@@ -24,10 +24,40 @@ export function setOverrides(kv, file, targets) {
   return o;
 }
 
+// The arithmetic a setting may hold: numbers, the run's variables, + - * / and parentheses.
+function evaluate(e, vars) {
+  const tokens = e.match(/\d+(?:\.\d+)?|\w+|\S/g) || [];
+  let i = 0;
+  const fail = () => { throw new Error(`settings: bad expression {${e}}`); };
+  const operand = () => {
+    const t = tokens[i++];
+    if (t === '(') {
+      const v = sum();
+      if (tokens[i++] !== ')') fail();
+      return v;
+    }
+    if (t === '-') return -operand();
+    if (/^\d/.test(t ?? '')) return Number(t);
+    return Object.hasOwn(vars, t ?? '') ? vars[t] : fail();
+  };
+  const product = () => {
+    let v = operand();
+    while (tokens[i] === '*' || tokens[i] === '/') v = tokens[i++] === '*' ? v * operand() : v / operand();
+    return v;
+  };
+  const sum = () => {
+    let v = product();
+    while (tokens[i] === '+' || tokens[i] === '-') v = tokens[i++] === '+' ? v + product() : v - product();
+    return v;
+  };
+  const v = sum();
+  if (i !== tokens.length) fail();
+  return v;
+}
+
 function expand(v, vars) {
   return String(v).replace(/\{([^}]+)\}/g, (_, e) => {
-    if (!/^[\w\s+\-*/().]+$/.test(e)) throw new Error(`settings: bad expression {${e}}`);
-    const r = Function(...Object.keys(vars), `return (${e});`)(...Object.values(vars));
+    const r = evaluate(e, vars);
     return typeof r === 'number' ? String(Math.round(r)) : String(r);
   });
 }

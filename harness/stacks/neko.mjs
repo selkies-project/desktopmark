@@ -6,7 +6,7 @@ import { resolve, params } from '../lib/settings.mjs';
 const DISPLAY = ':9', PORT = 6942, UDP = 59000;
 
 function hostIp() {
-  const ips = execFileSync('hostname', ['-I'], { encoding: 'utf8' }).trim().split(/\s+/).filter((a) => /^\d+\./.test(a));
+  const ips = execFileSync('/usr/bin/hostname', ['-I'], { encoding: 'utf8' }).trim().split(/\s+/).filter((a) => /^\d+\./.test(a));
   if (!ips.length) throw new Error('Neko needs a non-loopback IPv4 address for ICE (run without --network none)');
   return ips[0];
 }

@@ -7,12 +7,12 @@ const DMAPP = '/env/bin/dmapp';
 export async function baseDesktop(ctx, display) {
   const env = { DISPLAY: display, HOME: ctx.home };
   for (const args of [['s', 'off'], ['-dpms'], ['s', 'noblank']])
-    try { execFileSync('xset', args, { env: { ...process.env, ...env }, stdio: 'ignore' }); } catch {}
-  execFileSync('xrdb', ['-merge'], { input: 'Xft.dpi: 96\n', env: { ...process.env, ...env } });
+    try { execFileSync('/usr/bin/xset', args, { env: { ...process.env, ...env }, stdio: 'ignore' }); } catch {}
+  execFileSync('/usr/bin/xrdb', ['-merge'], { input: 'Xft.dpi: 96\n', env: { ...process.env, ...env } });
   execFileSync(DMAPP, ['wallpaper'], { env: { ...process.env, ...env } });
   mkdirSync(`${ctx.home}/.config/openbox`, { recursive: true });
   writeFileSync(`${ctx.home}/.config/openbox/rc.xml`, OPENBOX_RC);
-  const wm = new Proc('openbox', 'openbox', ['--config-file', `${ctx.home}/.config/openbox/rc.xml`],
+  const wm = new Proc('openbox', '/usr/bin/openbox', ['--config-file', `${ctx.home}/.config/openbox/rc.xml`],
     { env, logDir: ctx.logDir, cpus: ctx.appCpus });
   await sleep(500);
   return wm;
@@ -30,7 +30,7 @@ export async function app(ctx, display, mode, opts = {}) {
 export async function windowGeometry(display, title) {
   return waitFor(`window ${title}`, () => {
     try {
-      const out = execFileSync('xwininfo', ['-name', title], { encoding: 'utf8', env: { ...process.env, DISPLAY: display } });
+      const out = execFileSync('/usr/bin/xwininfo', ['-name', title], { encoding: 'utf8', env: { ...process.env, DISPLAY: display } });
       const g = (k) => +(out.match(new RegExp(`${k}:\\s+(-?\\d+)`)) || [])[1];
       return { x: g('Absolute upper-left X'), y: g('Absolute upper-left Y'), w: g('Width'), h: g('Height') };
     } catch { return null; }

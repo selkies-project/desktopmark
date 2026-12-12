@@ -22,7 +22,7 @@ export class Proc {
     this.launch = { argv: [cmd, ...args], env };
     this.logPath = join(logDir, `${name}.log`);
     const log = createWriteStream(this.logPath, { flags: 'a' });
-    const argv = cpus ? ['taskset', '-c', cpus, cmd, ...args] : [cmd, ...args];
+    const argv = cpus ? ['/usr/bin/taskset', '-c', cpus, cmd, ...args] : [cmd, ...args];
     this.child = spawn(argv[0], argv.slice(1), {
       env: { ...process.env, ...env },
       cwd,
@@ -77,7 +77,7 @@ export const xSocket = (display) => `/tmp/.X11-unix/X${display.replace(':', '').
 
 export function listening(port, proto = 'tcp') {
   try {
-    const out = execFileSync('ss', [proto === 'udp' ? '-lun' : '-ltn'], { encoding: 'utf8' });
+    const out = execFileSync('/usr/bin/ss', [proto === 'udp' ? '-lun' : '-ltn'], { encoding: 'utf8' });
     return new RegExp(`:${port}\\s`).test(out);
   } catch { return false; }
 }
@@ -116,7 +116,7 @@ export function hostInfo() {
   const cpuinfo = readFileSync('/proc/cpuinfo', 'utf8');
   const model = (cpuinfo.match(/model name\s*:\s*(.*)/) || [])[1] || 'unknown';
   const avx2 = /\bavx2\b/.test(cpuinfo);
-  const online = execFileSync('nproc', { encoding: 'utf8' }).trim();
+  const online = execFileSync('/usr/bin/nproc', { encoding: 'utf8' }).trim();
   return { model, avx2, cpus: +online, kernel: readFileSync('/proc/version', 'utf8').split(' ')[2] };
 }
 

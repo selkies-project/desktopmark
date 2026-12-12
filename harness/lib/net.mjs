@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 
-const tc = (...a) => execFileSync('tc', a, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+const tc = (...a) => execFileSync('/usr/sbin/tc', a, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
 
 export function canShape() {
   try {
@@ -28,7 +28,7 @@ function netemArgs(l, down) {
 
 export function shape(ports, l) {
   clear();
-  if (l.mtu) execFileSync('busybox', ['ifconfig', 'lo', 'mtu', String(l.mtu)]);
+  if (l.mtu) execFileSync('/usr/bin/busybox', ['ifconfig', 'lo', 'mtu', String(l.mtu)]);
   tc('qdisc', 'add', 'dev', 'lo', 'root', 'handle', '1:', 'prio', 'bands', '3', 'priomap', ...Array(16).fill('1'));
   tc('qdisc', 'add', 'dev', 'lo', 'parent', '1:1', 'handle', '10:', ...netemArgs(l, true));
   tc('qdisc', 'add', 'dev', 'lo', 'parent', '1:3', 'handle', '30:', ...netemArgs(l, false));
@@ -42,7 +42,7 @@ export function shape(ports, l) {
 
 export function clear() {
   try { tc('qdisc', 'del', 'dev', 'lo', 'root'); } catch {}
-  try { execFileSync('busybox', ['ifconfig', 'lo', 'mtu', '65536'], { stdio: 'ignore' }); } catch {}
+  try { execFileSync('/usr/bin/busybox', ['ifconfig', 'lo', 'mtu', '65536'], { stdio: 'ignore' }); } catch {}
 }
 
 export function bytes() {
