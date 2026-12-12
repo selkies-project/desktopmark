@@ -55,7 +55,9 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/* /tmp/pkgs-* /tmp/kasmvnc
 COPY --from=nix /out/ /
 COPY --from=selkies /usr/local/bin/selkies /opt/selkies/bin/selkies
-COPY --from=selkies /usr/bin/Xvfb /opt/selkies/bin/Xvfb
+# The image's Xvfb finds xkbcomp beside itself and its keymaps at ../../share/selkies/xkb
+COPY --from=selkies /usr/local/libexec/selkies /usr/local/libexec/selkies
+COPY --from=selkies /usr/local/share/selkies/xkb /usr/local/share/selkies/xkb
 COPY --from=neko /usr/bin/neko /opt/neko/bin/neko
 COPY --from=neko /var/www /opt/neko/www
 COPY --from=neko /etc/neko/xorg.conf /opt/neko/xorg.conf
@@ -64,6 +66,7 @@ COPY --from=neko /usr/lib/xorg/modules/input/neko_drv.so /usr/lib/xorg/modules/i
 COPY content /dm/content
 COPY harness /dm/harness
 RUN useradd -m -u 1000 bench && mkdir -p /out && chown bench /out \
+ && ln -s /usr/local/libexec/selkies/Xvfb /opt/selkies/bin/Xvfb \
  && printf 'allowed_users=anybody\nneeds_root_rights=no\n' > /etc/X11/Xwrapper.config \
  && setcap cap_net_admin+ep "$(readlink -f /usr/sbin/tc)" \
  && setcap cap_net_admin+ep "$(readlink -f /usr/bin/busybox)"
