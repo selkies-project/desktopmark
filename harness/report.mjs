@@ -227,7 +227,7 @@ function model({ recs, meta }) {
     const tradeoff = TRADEOFF.filter(([sc]) => scens.has(sc)).map(([sc, title, sp, sl, lp]) => ({ sc, title, speedLabel: sl,
       pts: Object.fromEntries(cols.map((c) => [c, { mbps: med(sc, c, 'bandwidth.meanMbps'), speed: med(sc, c, sp), lat: med(sc, c, lp) }]).filter(([, v]) => v.mbps != null && v.speed != null)) }))
       .filter((t) => Object.keys(t.pts).length);
-    const all = [...scens].sort().flatMap((sc) => rowsFor(sc).map(([l, p, d, b]) => row(l, sc, p, d, b)));
+    const all = [...scens].sort((x, y) => (x < y ? -1 : Number(x > y))).flatMap((sc) => rowsFor(sc).map(([l, p, d, b]) => row(l, sc, p, d, b)));
     const first = (stack, pred) => rs.filter((r) => r.stack === stack && pred(r)).sort((a, b) => a.rep - b.rep)[0];
     const timelines = {}, shots = {}, curves = {};
     for (const c of cols) {

@@ -336,6 +336,8 @@ static int run_paced(painter paint, int w, int h) {
     XSync(dpy, False);
     f++;
   }
+  XDestroyImage(img);
+  XFreeGC(dpy, gc);
   return 0;
 }
 

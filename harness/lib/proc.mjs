@@ -37,7 +37,7 @@ export class Proc {
     this.exited = new Promise((r) => this.child.on('exit', (code, sig) => r({ code, sig })));
     this.alive = true;
     LIVE.add(this);
-    this.exited.then(() => {
+    this.child.on('exit', () => {
       this.alive = false;
       if (!this.groupAlive()) LIVE.delete(this);
     });

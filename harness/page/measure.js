@@ -109,7 +109,7 @@
   dm.start = (cfg) => {
     const el = findEl(cfg.sel);
     if (!el) return { lost: true };
-    const st = (dm.st = { el, frames: 0, t0: performance.now(), marks: {}, track: [], errs: 0, lastPos: null });
+    const st = (dm.st = { el, frames: 0, t0: performance.now(), marks: {}, track: [], errs: 0, lastPos: Number.NaN });
     for (const m of cfg.markers || []) st.marks[m.id] = { last: -1, seen: [] };
     const sample = () => {
       if (!el.isConnected || !(el.videoWidth || el.width)) { st.lost = true; return; }

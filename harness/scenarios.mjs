@@ -107,7 +107,7 @@ export function walkLayout(W, H) {
 }
 
 function mulberry32(a) {
-  return () => { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  return () => { a = (a + 0x6d2b79f5) % 4294967296; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 }
 export function dragPath(W, H, win, start, { seed = 20261107, speed = 900, hz = 60, work = { y0: 0, y1: H } } = {}) {
   const rnd = mulberry32(seed), mx = 30, x0 = mx, x1 = W - win.w - mx, y0 = work.y0 + 40, y1 = work.y1 - win.h - mx;

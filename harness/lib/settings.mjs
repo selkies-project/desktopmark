@@ -56,7 +56,7 @@ function evaluate(e, vars) {
 }
 
 function expand(v, vars) {
-  return String(v).replace(/\{([^}]+)\}/g, (_, e) => {
+  return String(v).replace(/\{([^{}]+)\}/g, (_, e) => {
     const r = evaluate(e, vars);
     return typeof r === 'number' ? String(Math.round(r)) : String(r);
   });
