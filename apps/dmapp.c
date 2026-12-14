@@ -321,9 +321,13 @@ static int run_paced(painter paint, int w, int h) {
   opt.w = w, opt.h = h;
   Window win = make_window(0, BlackPixel(dpy, scr));
   GC gc = XCreateGC(dpy, win, 0, NULL);
-  XImage *img = XCreateImage(dpy, DefaultVisual(dpy, scr), 24, ZPixmap, 0,
-                             calloc((size_t)w * h, 4), w, h, 32, 0);
-  uint32_t *buf = (uint32_t *)img->data;
+  uint32_t *buf = calloc((size_t)w * h, 4);
+  XImage *img = buf ? XCreateImage(dpy, DefaultVisual(dpy, scr), 24, ZPixmap, 0, (char *)buf, w, h, 32, 0) : NULL;
+  if (!img) {
+    free(buf);
+    XFreeGC(dpy, gc);
+    return 1;
+  }
   double t0 = mono_now(), period = 1.0 / opt.fps;
   long f = 0;
   for (;;) {
