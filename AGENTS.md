@@ -21,6 +21,14 @@ its own X server, against the X server's own pixels.
 | `harness/report.mjs`, `harness/report.html` | `report.md` and the HTML report, rendered from a results directory |
 | `docs/` | the documentation, rendered by the Fumadocs site in `website/` |
 
+Dependencies follow one rule in every language and form the project takes them in (a crate, an npm or PyPI package,
+a conda or system library, a GitHub Action, a container image): only one in common use and maintained is taken,
+widely depended on in its own ecosystem (downloads and dependents), with a release or steady commit activity in the
+last twelve months, and neither archived nor deprecated. A niche or stale one is not taken even where it would fit,
+and the change that adds a dependency gives those figures. One dependency serves each capability: where the tree
+already depends on one for something, a second one for the same thing is not added beside it. Where nothing
+qualifies, the capability is written here, on dependencies that do.
+
 ## Documentation
 
 The pages under `docs/` describe what the tree does now, not what an earlier revision did or what a change replaced.
