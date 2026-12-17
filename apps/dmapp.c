@@ -318,6 +318,7 @@ static void paint_none(uint32_t *buf, int w, int h, long f) {
 }
 
 static int run_paced(painter paint, int w, int h) {
+  if (w <= 0 || h <= 0 || (size_t)h > SIZE_MAX / 4 / (size_t)w) return 1;
   opt.w = w, opt.h = h;
   Window win = make_window(0, BlackPixel(dpy, scr));
   GC gc = XCreateGC(dpy, win, 0, NULL);
